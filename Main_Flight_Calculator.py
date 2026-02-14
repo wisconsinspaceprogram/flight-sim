@@ -14,7 +14,7 @@ Run as a script to simulate and plot altitude/velocity.
 # - Atmosphere: layered ISA up to ~84.9 km; above that an exponential
 #   isothermal approximation is used. `air_conditions(h)` returns
 #   (T, P, rho, a) where `a` is the local speed of sound (m/s).
-# - Drag: modelled with an empirical Mach-dependent `drag_coefficient(M)`.
+# - Drag: modeled with an empirical Mach-dependent `drag_coefficient(M)`.
 # - Propulsion: constant thrust `J` during burn time `t_b`; mass flow
 #   `m_dot` is constant while burning and mass decreases linearly.
 # - Gravity: constant standard gravity `g_e` used (vertical 1D model).
@@ -46,8 +46,8 @@ T0 = 288.15             # K, sea level standard temperature
 # Flight / vehicle parameters
 # ---------------------------------------------------------------------------
 t_b = 9                             # burn time [s]
-m_dot_LOX = 1.067                   # propellant LOX flow [kg/s]
-m_dot_IPA = 1.067                   # propellant IPA flow [kg/s]
+m_dot_LOX = 1.0088                  # propellant LOX flow [kg/s], originally 1.067 kg/s before new venturis
+m_dot_IPA = 1.1038                  # propellant IPA flow [kg/s], similar
 m_dot = m_dot_LOX + m_dot_IPA
 
 # geometry
@@ -58,9 +58,9 @@ J_lbf = 1000                    # lbf (design)
 J = J_lbf * c_lbfN              # N
 
 # masses
-m_dry_lbm = 99.8                # lbm, OpenRocket as of Progress Report #1
+m_dry_lbm = 122                 # lbm, OpenRocket as of Recovery Calcs 02/14/26 (99.8 lb original in Progress Report #1, now updated)
 m_dry = m_dry_lbm * c_lbmkg     # kg
-m_prop = m_dot * t_b            # kg
+m_prop = 1.1 * m_dot * t_b      # kg, 10% margin
 m_wet = m_dry + m_prop          # kg
 
 # derived engine/mass quantities
@@ -190,8 +190,9 @@ def altitude_velocity_derivatives(t, y):
     return [dhdt, dvdt]
 
 
-def altitude_velocity_derivatives_no_drag(t, v):
+def altitude_velocity_derivatives_no_drag(t, y):
     """Dynamics with zero aerodynamic drag for comparison/testing."""
+    h, v = y
     # mass variation during burn
     m = m_wet - m_dot * min(t, t_b)
     thrust = J if t <= t_b else 0.0
@@ -205,8 +206,6 @@ def analytical_apogee_no_drag():
 
     Uses the closed-form expression that arises from integrating the
     variable-mass equation with constant thrust and linear mass loss.
-    This formula matches the expression printed in the original script
-    for quick comparison.
     """
     # avoid division by zero if no propellant
     if m_wet <= m_dry or m_dot <= 0:
@@ -315,6 +314,7 @@ if __name__ == '__main__':
     parser.add_argument('--drymass-scan', action='store_true', help='Run scan vs dry mass (apogee, burnout v, burnout Mach) with burn time as parameter')
     parser.add_argument('--no-interactive', action='store_true', help='Do not prompt interactively; run non-interactive using flags')
     parser.add_argument('--include-no-drag', action='store_true', help='Include the no-drag comparison in the basic simulation')
+    parser.add_argument('--optimize-fixed-prop', action='store_true', help='Run optimization of burn time for fixed total propellant mass')
     args = parser.parse_args()
 
     # Interactive selection
@@ -344,6 +344,7 @@ if __name__ == '__main__':
         run_apogee_scan = yn('Run apogee vs burn-time summary (apogee, burnout v, burnout Mach)?', True)
         run_time_scan = yn('Run full time-series scan (height, velocity, Mach vs time) parameterized by burn time?', False)
         run_drymass_scan = yn('Run dry-mass scan (apogee, burnout v, burnout Mach vs dry mass)?', False)
+        run_opt_fixed_prop = yn('Run burn-time optimization for fixed total prop mass?', False)
 
         # map to args flags (store inverted values where appropriate)
         args.skip_basic = not run_basic
@@ -352,8 +353,8 @@ if __name__ == '__main__':
         args.apogee_scan = run_apogee_scan
         args.time_scan = run_time_scan
         args.drymass_scan = run_drymass_scan
-        # maintain backward-compatible skip flag
         args.skip_apogee_sweep = not run_apogee_scan
+        args.optimize_fixed_prop = run_opt_fixed_prop
 
         print('\nSelected analyses:')
         print(f"  Basic simulation: {'Yes' if run_basic else 'No'}")
@@ -362,6 +363,7 @@ if __name__ == '__main__':
         print(f"  Apogee summary scan: {'Yes' if run_apogee_scan else 'No'}")
         print(f"  Time-series scan: {'Yes' if run_time_scan else 'No'}")
         print(f"  Dry-mass scan: {'Yes' if run_drymass_scan else 'No'}")
+        print(f"  Burn-time optimization (fixed prop mass): {'Yes' if run_opt_fixed_prop else 'No'}")
         input('\nPress Enter to begin the selected analyses...')
 
     # Run simulation
@@ -741,6 +743,130 @@ if __name__ == '__main__':
         plt.tight_layout()
         plt.show()
 
+    # Burn-time optimization for fixed total propellant mass
+    if getattr(args, 'optimize_fixed_prop', False):
+        print('\nOptimizing burn time distribution for fixed total propellant mass...')
+
+        def simulate_apogee_for_total_prop(M_prop_total, t_b_current, u_e0, t_max=300.0):
+            """Simulate trajectory (with drag) for a given total prop mass and burn time.
+
+            Assumes constant exhaust velocity `u_e0` and computes thrust = m_dot * u_e0
+            with m_dot = M_prop_total / t_b_current. Returns (apogee_m, solution).
+            """
+            m_dot_curr = M_prop_total / float(t_b_current)
+            m_wet_curr = m_dry + M_prop_total
+
+            def deriv(t, y):
+                h, v = y
+                h_for_atm = max(h, 0.0)
+                T_air, _, rho_air, _ = air_conditions(h_for_atm)
+                a_air = np.sqrt(gamma_air * R_air * T_air)
+                M = abs(v) / a_air if a_air > 0 else 0.0
+                C_d = drag_coefficient_extended(h, M)
+                drag_force = -0.5 * rho_air * C_d * A_cross * v * abs(v)
+
+                m = m_wet_curr - m_dot_curr * min(t, t_b_current)
+                thrust = m_dot_curr * u_e0 if t <= t_b_current else 0.0
+
+                dvdt = (thrust + drag_force) / m - g_e
+                dhdt = v
+                return [dhdt, dvdt]
+
+            # use tighter tolerances and smaller max step to reduce numerical noise
+            sol = solve_ivp(deriv, (0.0, t_max), [0.0, 0.0], dense_output=True,
+                            rtol=1e-8, atol=1e-8, max_step=0.05, events=ground_event)
+
+            # determine end time (event or solver end)
+            if sol.t_events and len(sol.t_events) > 0 and sol.t_events[0].size > 0:
+                t_end = float(sol.t_events[0][0])
+            else:
+                t_end = float(sol.t[-1])
+
+            # sample dense solution on a fine uniform grid to compute a smooth apogee
+            t_sample = np.linspace(0.0, t_end, max(2000, int(np.ceil( (t_end/0.02) ))))
+            y_sample = sol.sol(t_sample)
+            h_sample = y_sample[0]
+            return float(np.max(h_sample)), sol
+
+        def optimize_burn_time_for_total_prop(M_prop_total, u_e0, tb_min=0.5, tb_max=60.0,
+                                            coarse_N=40, refine_N=200, t_max=300.0):
+            """Find burn time that maximizes apogee for fixed total propellant mass.
+
+            Uses a two-stage search: coarse grid then local refinement.
+            Returns a dict with optimal burn time, corresponding m_dot, apogee, and solution.
+            """
+            tb_coarse = np.linspace(tb_min, tb_max, coarse_N)
+            apogees = []
+            for tb in tb_coarse:
+                hmax, _ = simulate_apogee_for_total_prop(M_prop_total, tb, u_e0, t_max=t_max)
+                apogees.append(hmax)
+            apogees = np.array(apogees)
+            i_best = int(np.nanargmax(apogees))
+            tb_best_coarse = tb_coarse[i_best]
+
+            # refine around best coarse value
+            half_width = max((tb_max - tb_min) / coarse_N * 1.5, 0.1)
+            tb_lo = max(tb_min, tb_best_coarse - half_width)
+            tb_hi = min(tb_max, tb_best_coarse + half_width)
+            tb_refine = np.linspace(tb_lo, tb_hi, refine_N)
+            apogees_ref = []
+            sols = []
+            for tb in tb_refine:
+                hmax, sol = simulate_apogee_for_total_prop(M_prop_total, tb, u_e0, t_max=t_max)
+                apogees_ref.append(hmax)
+                sols.append(sol)
+            apogees_ref = np.array(apogees_ref)
+            i_best_ref = int(np.nanargmax(apogees_ref))
+            tb_best = float(tb_refine[i_best_ref])
+            h_best = float(apogees_ref[i_best_ref])
+            m_dot_best = M_prop_total / tb_best
+            sol_best = sols[i_best_ref]
+
+            return {
+                't_b_opt': tb_best,
+                'm_dot_opt': m_dot_best,
+                'apogee_m': h_best,
+                'solution': sol_best,
+                'tb_grid': tb_refine,
+                'apogees_grid': apogees_ref,
+            }
+
+        M_total_prop = m_prop   # current total prop mass (kg)
+        u_e0 = u_e              # constant exhaust velocity assumption
+
+        opt = optimize_burn_time_for_total_prop(
+            M_total_prop, u_e0,
+            tb_min=0.5, tb_max=60.0,
+            coarse_N=40, refine_N=200, t_max=400.0
+        )
+
+        print(f"Optimal burn time t_b = {opt['t_b_opt']:.3f} s, "
+            f"m_dot = {opt['m_dot_opt']:.3f} kg/s, "
+            f"apogee = {opt['apogee_m']:.1f} m")
+
+        plt.figure(figsize=(8, 4))
+        plt.plot(opt['tb_grid'], np.array(opt['apogees_grid']) / 1000.0, '-b')
+        plt.axvline(opt['t_b_opt'], color='r', linestyle='--',
+                    label=f"t_b_opt={opt['t_b_opt']:.2f}s")
+        plt.xlabel('Burn time (s)')
+        plt.ylabel('Apogee (km)')
+        plt.title('Refined Apogee vs Burn Time (fixed total prop mass)')
+        plt.grid(True)
+        plt.legend()
+
+        try:
+            np.savetxt(
+                'apogee_vs_burn_refined.csv',
+                np.column_stack((opt['tb_grid'], opt['apogees_grid'])),
+                header='t_b_s,apogee_m', delimiter=',', comments=''
+            )
+            plt.savefig('apogee_vs_burn_refined.png', dpi=200)
+            print('Saved apogee_vs_burn_refined.png and .csv')
+        except Exception as e:
+            print('Warning: could not save refined outputs:', e)
+
+        plt.show()
+
     # Final concise summary for quick inspection
     print('\nSelected analyses complete.')
     if not args.skip_basic:
@@ -753,136 +879,23 @@ if __name__ == '__main__':
             # in case some values are not available
             pass
 
-# Diagnostic: Cd vs Mach
-M_range = np.linspace(0.0, 6.0, 301)
-h_range = [0, 10, 25, 50, 100]
-Cd_vals_mjolnir = [[drag_coefficient_mjolnir(h, M) for M in M_range] for h in h_range]
-Cd_vals_extended_mjolnir = [[drag_coefficient_extended(h, M) for M in M_range] for h in h_range]
-
-plt.figure(figsize=(8, 4))
-# plt.plot(M_range, Cd_vals, '-k')
-for C_h in Cd_vals_mjolnir:
-    idx = Cd_vals_mjolnir.index(C_h)
-    plt.plot(M_range, C_h, color = 'black', label = f'h = {h_range[idx]} km')
-for C_h in Cd_vals_extended_mjolnir:
-    idx = Cd_vals_extended_mjolnir.index(C_h)
-    plt.plot(M_range, C_h, color = 'red', label = f'h = {h_range[idx]} km')
-plt.xlabel('Mach number')
-plt.ylabel('Drag coefficient Cd')
-plt.title('Drag coefficient vs Mach (model)')
-plt.grid(True)
-plt.ylim(0, max(1.5, max(Cd_vals_extended_mjolnir[-1]) * 1.1))
-plt.show()
-
-# def simulate_apogee_for_total_prop(M_prop_total, t_b_current, u_e0, t_max=300.0):
-#     """Simulate trajectory (with drag) for a given total prop mass and burn time.
-
-#     Assumes constant exhaust velocity `u_e0` and computes thrust = m_dot * u_e0
-#     with m_dot = M_prop_total / t_b_current. Returns (apogee_m, solution).
-#     """
-#     m_dot_curr = M_prop_total / float(t_b_current)
-#     m_wet_curr = m_dry + M_prop_total
-
-#     def deriv(t, y):
-#         h, v = y
-#         h_for_atm = max(h, 0.0)
-#         T_air, _, rho_air = air_conditions(h_for_atm)
-#         a_air = np.sqrt(gamma_air * R_air * T_air)
-#         M = abs(v) / a_air if a_air > 0 else 0.0
-#         C_d = drag_coefficient(M)
-#         drag_force = -0.5 * rho_air * C_d * A_cross * v * abs(v)
-
-#         m = m_wet_curr - m_dot_curr * min(t, t_b_current)
-#         thrust = m_dot_curr * u_e0 if t <= t_b_current else 0.0
-
-#         dvdt = (thrust + drag_force) / m - g_e
-#         dhdt = v
-#         return [dhdt, dvdt]
-
-#     # use tighter tolerances and smaller max step to reduce numerical noise
-#     sol = solve_ivp(deriv, (0.0, t_max), [0.0, 0.0], dense_output=True,
-#                     rtol=1e-8, atol=1e-8, max_step=0.05, events=ground_event)
-
-#     # determine end time (event or solver end)
-#     if sol.t_events and len(sol.t_events) > 0 and sol.t_events[0].size > 0:
-#         t_end = float(sol.t_events[0][0])
-#     else:
-#         t_end = float(sol.t[-1])
-
-#     # sample dense solution on a fine uniform grid to compute a smooth apogee
-#     t_sample = np.linspace(0.0, t_end, max(2000, int(np.ceil( (t_end/0.02) ))))
-#     y_sample = sol.sol(t_sample)
-#     h_sample = y_sample[0]
-#     return float(np.max(h_sample)), sol
-
-
-# def optimize_burn_time_for_total_prop(M_prop_total, u_e0, tb_min=0.5, tb_max=60.0,
-#                                       coarse_N=40, refine_N=200, t_max=300.0):
-#     """Find burn time that maximizes apogee for fixed total propellant mass.
-
-#     Uses a two-stage search: coarse grid then local refinement.
-#     Returns a dict with optimal burn time, corresponding m_dot, apogee, and solution.
-#     """
-#     tb_coarse = np.linspace(tb_min, tb_max, coarse_N)
-#     apogees = []
-#     for tb in tb_coarse:
-#         hmax, _ = simulate_apogee_for_total_prop(M_prop_total, tb, u_e0, t_max=t_max)
-#         apogees.append(hmax)
-#     apogees = np.array(apogees)
-#     i_best = int(np.nanargmax(apogees))
-#     tb_best_coarse = tb_coarse[i_best]
-
-#     # refine around best coarse value
-#     half_width = max((tb_max - tb_min) / coarse_N * 1.5, 0.1)
-#     tb_lo = max(tb_min, tb_best_coarse - half_width)
-#     tb_hi = min(tb_max, tb_best_coarse + half_width)
-#     tb_refine = np.linspace(tb_lo, tb_hi, refine_N)
-#     apogees_ref = []
-#     sols = []
-#     for tb in tb_refine:
-#         hmax, sol = simulate_apogee_for_total_prop(M_prop_total, tb, u_e0, t_max=t_max)
-#         apogees_ref.append(hmax)
-#         sols.append(sol)
-#     apogees_ref = np.array(apogees_ref)
-#     i_best_ref = int(np.nanargmax(apogees_ref))
-#     tb_best = float(tb_refine[i_best_ref])
-#     h_best = float(apogees_ref[i_best_ref])
-#     m_dot_best = M_prop_total / tb_best
-#     sol_best = sols[i_best_ref]
-
-#     return {
-#         't_b_opt': tb_best,
-#         'm_dot_opt': m_dot_best,
-#         'apogee_m': h_best,
-#         'solution': sol_best,
-#         'tb_grid': tb_refine,
-#         'apogees_grid': apogees_ref,
-#     }
-
-# # --- Optimization: for a fixed total prop mass, find best burn time ---
-# M_total_prop = m_prop  # current total prop mass (kg)
-# # use current u_e as the constant exhaust velocity assumption
-# u_e0 = u_e
-# print('\nOptimizing burn time distribution for fixed total prop mass...')
-# opt = optimize_burn_time_for_total_prop(M_total_prop, u_e0,
-#                                         tb_min=0.5, tb_max=60.0,
-#                                         coarse_N=40, refine_N=200, t_max=400.0)
-
-# print(f"Optimal burn time t_b = {opt['t_b_opt']:.3f} s, m_dot = {opt['m_dot_opt']:.3f} kg/s, apogee = {opt['apogee_m']:.1f} m")
+# # Diagnostic: Cd vs Mach
+# M_range = np.linspace(0.0, 6.0, 301)
+# h_range = [0, 10, 25, 50, 100]
+# Cd_vals_mjolnir = [[drag_coefficient_mjolnir(h, M) for M in M_range] for h in h_range]
+# Cd_vals_extended_mjolnir = [[drag_coefficient_extended(h, M) for M in M_range] for h in h_range]
 
 # plt.figure(figsize=(8, 4))
-# plt.plot(opt['tb_grid'], np.array(opt['apogees_grid']) / 1000.0, '-b')
-# plt.axvline(opt['t_b_opt'], color='r', linestyle='--', label=f"t_b_opt={opt['t_b_opt']:.2f}s")
-# plt.xlabel('Burn time (s)')
-# plt.ylabel('Apogee (km)')
-# plt.title('Refined Apogee vs Burn Time (fixed total prop mass)')
+# # plt.plot(M_range, Cd_vals, '-k')
+# for C_h in Cd_vals_mjolnir:
+#     idx = Cd_vals_mjolnir.index(C_h)
+#     plt.plot(M_range, C_h, color = 'black', label = f'h = {h_range[idx]} km')
+# for C_h in Cd_vals_extended_mjolnir:
+#     idx = Cd_vals_extended_mjolnir.index(C_h)
+#     plt.plot(M_range, C_h, color = 'red', label = f'h = {h_range[idx]} km')
+# plt.xlabel('Mach number')
+# plt.ylabel('Drag coefficient Cd')
+# plt.title('Drag coefficient vs Mach (model)')
 # plt.grid(True)
-# plt.legend()
-# try:
-#     np.savetxt('apogee_vs_burn_refined.csv', np.column_stack((opt['tb_grid'], opt['apogees_grid'])),
-#                 header='t_b_s,apogee_m', delimiter=',', comments='')
-#     plt.savefig('apogee_vs_burn_refined.png', dpi=200)
-#     print('Saved refined apogee_vs_burn_refined.png and .csv')
-# except Exception as e:
-#     print('Warning: could not save refined outputs:', e)
+# plt.ylim(0, max(1.5, max(Cd_vals_extended_mjolnir[-1]) * 1.1))
 # plt.show()
