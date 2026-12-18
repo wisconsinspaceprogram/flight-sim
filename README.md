@@ -1,5 +1,25 @@
-# Flight-Calculator
-Calculator to process flight data and determine overall vehicle performance.
+# flight-sim
 
-As of 12/18/25, rocketcea only has support up to Python 3.12, so that's the 
-version you must use for this program to run properly.
+Vehicle flight simulation for WISP rockets. Formerly `Flight-Calculator`.
+
+Currently a 1D vertical flight model (`Main_Flight_Calculator.py`): layered ISA atmosphere,
+Mach- and altitude-dependent drag, constant thrust and mass flow during the burn, and sweeps of
+apogee vs burn time, thrust and dry mass. A 6DOF model is planned.
+
+As of 12/18/25, rocketcea only has support up to Python 3.12, so that's the version you must use.
+
+## Where did the engine scripts go?
+
+The engine and system-pressure scripts that used to live here (`FlamingoModel.py`,
+`HB engine CEA.py`, `HB engine CoolProp (documentation).py`, `Spaceshot engine CEA.py`) moved to
+the [system-model](https://github.com/wisconsinspaceprogram/system-model) repo:
+
+- verbatim copies are in `legacy/flight_calculator/`;
+- their functionality is ported to `physics/engine_performance.py` / `run_engine.py`, and the
+  nodal fluids model replaces `FlamingoModel.py`.
+
+They are also still in this repo's git history, up to commit `cc6cd52`.
+
+system-model also has a port of this 1D flight model (`flight/`) that flies the blowdown
+thrust curve, so fluids and vehicle performance can run together. Its `outputs/blowdown.csv`
+gives thrust and mass flow vs time, which this repo can use as a thrust curve.
