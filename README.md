@@ -6,7 +6,15 @@ Currently a 1D vertical flight model (`Main_Flight_Calculator.py`): layered ISA 
 Mach- and altitude-dependent drag, constant thrust and mass flow during the burn, and sweeps of
 apogee vs burn time, thrust and dry mass. A 6DOF model is planned.
 
-As of 12/18/25, rocketcea only has support up to Python 3.12, so that's the version you must use.
+## Setup
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe Main_Flight_Calculator.py
+```
+
+No rocketcea is needed here (it left with the engine scripts), so any recent Python 3 works.
 
 ## Where did the engine scripts go?
 
