@@ -37,7 +37,7 @@ p_e = 101325                    # Exit pressure, sea level --> [Pa]
 p_amb = 101325                  # Ambient atmospheric pressure [Pa]
 PcOvPe = p_c / p_e              # = 32.38 for 500 psi chamber, sea level exit
 T_i = 298                       # Initial propellant temperature [K]
-MR = 1.0                        # Mixture ratio [-]
+MR = 1.066                      # Mixture ratio [-]
 
 A_cc = np.pi*(d_cc/2)**2        # Combustion chamber area [m^2]
 A_t = np.pi*(d_t/2)**2          # Throat area [m^2]
@@ -78,7 +78,7 @@ m_dot_th = rho_th * v_th * A_t      # diagnostic, should equal m_dot_e
 F_t_ve = m_dot_e * v_e
 F_t_CstarCF = m_dot_e * Cstar * CF
 
-print("Results for Isopropanol-LOX 3000 lbf engine at Pc = %g psia, MR = %g, eps = %g"%(p_c/c_psiPa, MR, eps))
+print(r"Results for Isopropanol-LOX 1000 lbf engine at Pc = %g psia, MR = %g, eps = %g"%(p_c/c_psiPa, MR, eps))
 print("Isp (sec): ", IspVac)
 print("Cstar (m/s): ", Cstar)
 print("Tcomb (K): ", Tcomb)

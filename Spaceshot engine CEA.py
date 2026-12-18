@@ -66,14 +66,13 @@ c_inm = 0.0254                  # Conversion from inches to meters
 c_lbfN = 4.44822                # Conversion from lbf to N
 
 # Engine design parameters
-F = 1000 * c_lbfN               # Thrust [N] (3000 lbf)
+F = 3000 * c_lbfN               # Thrust [N] (3000 lbf)
 cr = 7                          # Contraction ratio
-eps = 5                         # Expansion ratio (epsilon)
-p_c = 500 * c_psiPa             # Chamber pressure 750 psi --> [Pa]
+eps = 7                         # Expansion ratio (epsilon)
+p_c = 500 * c_psiPa             # Chamber pressure 500 psi --> [Pa]
 p_e = 101325                    # Exit pressure, sea level --> [Pa]
 p_amb = 101325                  # Ambient atmospheric pressure [Pa]
-T_i = 298                       # Initial propellant temperature [K]
-MR = 1.0                        # Mixture ratio [-]
+MR = 1.066                      # Mixture ratio [-]
 
 d_t = throat_diameter(F, p_c, p_amb, cea_ox, cea_fuel, MR, cr, eps)      # Throat diameter [m]
 A_t = np.pi*(d_t/2)**2          # Throat area [m^2]
@@ -117,25 +116,25 @@ F_t_ve = m_dot_e * v_e
 F_t_CstarCF = m_dot_e * Cstar * CF
 
 print(f"Results for {cea_fuel}-{cea_ox} {F/c_lbfN} lbf engine at Pc = {p_c/c_psiPa} psia, MR = {MR}, eps = {eps}")
-print("Isp (sec): ", IspVac)
-print("Cstar (m/s): ", Cstar)
-print("Tcomb (K): ", Tcomb)
-print("Molecular Weight (kg/kmol): ", MW)
-print("Gamma (throat): ", gamma_th)
-print("Equivalence Ratio (r): ", ERr)
-print("Equivalence Ratio (phi): ", ERphi)
-print("Sonic Velocity (m/s) - exit: ", sonicVelocity_e)
-print("Sonic Velocity (m/s) - throat: ", sonicVelocity_th)
-print("Mach Number - exit: ", machNumber_e)
-print("Velocity (m/s) - exit: ", v_e)
-print("Velocity (m/s) - throat: ", v_th)
-print("Density (kg/m^3) - exit: ", rho_e)
-print("Density (kg/m^3) - throat: ", rho_th)
-print("Mass flow rate (kg/s) - exit: ", m_dot_e)
-print("Mass flow rate (kg/s) - throat: ", m_dot_th)
-print("Thrust from v_e (N): ", F_t_ve)
-print("Thrust from Cstar, CF (N): ", F_t_CstarCF)
-print("Throat Diameter (m):", d_t)
+print("Isp (sec): ", round(IspVac,1))
+print("Cstar (m/s): ", round(Cstar))
+print("Tcomb (K): ", round(Tcomb))
+print("Molecular Weight (kg/kmol): ", round(MW,2))
+print("Gamma (throat): ", round(gamma_th,3))
+print("Equivalence Ratio (r): ", round(ERr,3))
+print("Equivalence Ratio (phi): ", round(ERphi,3))
+print("Sonic Velocity (m/s) - exit: ", round(sonicVelocity_e))
+print("Sonic Velocity (m/s) - throat: ", round(sonicVelocity_th))
+print("Mach Number - exit: ", round(machNumber_e,3))
+print("Velocity (m/s) - exit: ", round(v_e))
+print("Velocity (m/s) - throat: ", round(v_th))
+print("Density (kg/m^3) - exit: ", round(rho_e,4))
+print("Density (kg/m^3) - throat: ", round(rho_th,3))
+print("Mass flow rate (kg/s) - exit: ", round(m_dot_e,3))
+print("Mass flow rate (kg/s) - throat: ", round(m_dot_th,3))
+print("Thrust from v_e (N): ", round(round(F_t_ve,-1)))
+print("Thrust from Cstar, CF (N): ", round(round(F_t_CstarCF,-1)))
+print("Throat Diameter (cm):", round(d_t*100,4))
 
 d_p = 0.5 * c_inm
 A_p = np.pi*(d_p/2)**2
@@ -144,7 +143,7 @@ rho_ox = 1152
 rho = rho_fuel
 m_dot_max = A_p * np.sqrt(2 * p_c * rho)
 v_fluid = m_dot_e / (rho * A_p)
-print(f"For pipe diameter {d_p / c_inm} in, we have maximum fluid velocity {v_fluid} m/s")
+print(f"For pipe diameter {d_p / c_inm} in, we have maximum fluid velocity {round(v_fluid,2)} m/s")
 
 # -----------------------------------------
 # Diagnostic plots

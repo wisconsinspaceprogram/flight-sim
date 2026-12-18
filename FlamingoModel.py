@@ -28,11 +28,6 @@ def convertTemp(from_unit, to_unit, T):
 def ipa_density(T):
     return 924.14 + 0.0787*T - 0.0017*T**2
 
-def refpropm(prop, T, P, fluid):
-    if fluid.lower() == 'oxygen':
-        return 1141.0
-    return 1000.0
-
 def incompressible_mdot(cdA, rho, P_up, P_down):
     dP = P_up - P_down
     if dP <= 0:
@@ -90,7 +85,7 @@ def system_residual(x,
 
     Pc, P_ox_man, P_fu_man = x
 
-    rho_ox = refpropm('D', T_ox_man, 0, 'oxygen')
+    rho_ox = 1141   # [kg/m^3], assumed constant for now
     rho_fu = ipa_density(T_fu_man)
 
     # --- Venturi flows ---
@@ -150,25 +145,29 @@ d_film_inj = 0.51e-3
 d_ox_vent = 9/32 * c_inm
 d_fu_vent = 5/16 * c_inm
 
-N_inj = 24
+N_ox_inj = 24
+N_fu_inj = 24
 N_film_inj = 42
-cd_inj = 0.6
-cd_vent = 0.98
+
+cd_ox_inj = 0.61
+cd_fu_inj = 0.58
+cd_ox_vent = 0.97
+cd_fu_vent = 0.97
+
 AreaRatio = 5
 eta_Cstar = 0.9
 
 A_t = np.pi/4 * d_t**2
 
-cdA_ox_inj = N_inj * cd_inj * np.pi/4 * d_ox_inj**2
-cdA_fu_inj = N_inj * cd_inj * np.pi/4 * d_fu_inj**2
-cdA_film_inj = N_film_inj * cd_inj * np.pi/4 * d_film_inj**2
-
-cdA_ox_vent = cd_vent * np.pi/4 * d_ox_vent**2
-cdA_fu_vent = cd_vent * np.pi/4 * d_fu_vent**2
+cdA_ox_inj = N_ox_inj * cd_ox_inj * np.pi/4 * d_ox_inj**2
+cdA_fu_inj = N_fu_inj * cd_fu_inj * np.pi/4 * d_fu_inj**2
+cdA_film_inj = N_film_inj * cd_fu_inj * np.pi/4 * d_film_inj**2
+cdA_ox_vent = cd_ox_vent * np.pi/4 * d_ox_vent**2
+cdA_fu_vent = cd_fu_vent * np.pi/4 * d_fu_vent**2
 
 # Tank Conditions
-P_ox_tank = 600 * c_psiPa
-P_fu_tank = 600 * c_psiPa
+P_ox_tank = 560 * c_psiPa
+P_fu_tank = 560 * c_psiPa
 T_ox_man = 70
 T_fu_man = convertTemp('F', 'K', 40)
 
@@ -215,7 +214,7 @@ Pc, P_ox_man, P_fu_man = solution.x
 # Post-Processing
 # ============================================================
 
-rho_ox = refpropm('D', T_ox_man, 0, 'oxygen')
+rho_ox = 1141   # [kg/m^3], assumed constant for now
 rho_fu = ipa_density(T_fu_man)
 
 mdot_ox = incompressible_mdot(cdA_ox_inj, rho_ox, P_ox_man, Pc)

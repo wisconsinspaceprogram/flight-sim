@@ -30,42 +30,43 @@ import sys
 # ---------------------------------------------------------------------------
 # Conversion factors
 # ---------------------------------------------------------------------------
-c_lbfN = 4.44822162     # N per lbf
-c_lbmkg = 0.45359237    # kg per lbm
+c_lbfN = 4.44822162     # [N/lbf]
+c_lbmkg = 0.45359237    # [kg/lbm]
+c_mft = 3.2808399       # [ft/m]
 
 # ---------------------------------------------------------------------------
 # Physical constants
 # ---------------------------------------------------------------------------
-g_e = 9.80665           # m/s^2, standard gravity
-gamma_air = 1.4         # ratio of specific heats
-R_air = 287.05          # J/(kg*K)
-P_a0 = 101325.0         # Pa, sea level standard pressure
-T0 = 288.15             # K, sea level standard temperature
+g_e = 9.80665           # [m/s^2], standard gravity
+gamma_air = 1.4         # [-], ratio of specific heats
+R_air = 287.05          # [J/kg-K]
+P_a0 = 101325.0         # [Pa], sea level standard pressure
+T0 = 288.15             # [K], sea level standard temperature
 
 # ---------------------------------------------------------------------------
 # Flight / vehicle parameters
 # ---------------------------------------------------------------------------
-t_b = 9                             # burn time [s]
-m_dot_LOX = 1.0088                  # propellant LOX flow [kg/s], originally 1.067 kg/s before new venturis
-m_dot_IPA = 1.1038                  # propellant IPA flow [kg/s], similar
+t_b = 6                             # burn time [s]
+m_dot_LOX = 1.0126                  # propellant LOX flow [kg/s], originally 1.067 kg/s before new venturis
+m_dot_IPA = 1.0766                  # propellant IPA flow [kg/s], similar
 m_dot = m_dot_LOX + m_dot_IPA
 
 # geometry
 A_cross = np.pi * (0.2032 / 2.0) ** 2   # m^2 (0.2032 m = 8 in)
 
 # thrust
-J_lbf = 1000                    # lbf (design)
-J = J_lbf * c_lbfN              # N
+J_lbf = 800                    # [lbf] (design)
+J = J_lbf * c_lbfN                  # [N]
 
 # masses
-m_dry_lbm = 122                 # lbm, OpenRocket as of Recovery Calcs 02/14/26 (99.8 lb original in Progress Report #1, now updated)
-m_dry = m_dry_lbm * c_lbmkg     # kg
-m_prop = 1.1 * m_dot * t_b      # kg, 10% margin
-m_wet = m_dry + m_prop          # kg
+m_dry_lbm = 122 + 4                 # [lbm], OpenRocket as of Recovery Calcs 02/14/26 (99.8 lb original in Progress Report #1, now updated)
+m_dry = m_dry_lbm * c_lbmkg         # [kg]
+m_prop = 1.1 * m_dot * t_b          # [kg], 10% margin
+m_wet = m_dry + m_prop              # [kg]
 
 # derived engine/mass quantities
-u_e = J / m_dot              # effective exhaust velocity (m/s)
-R = m_wet / m_dry            # mass ratio
+u_e = J / m_dot                     # effective exhaust velocity [m/s]
+R = m_wet / m_dry                   # mass ratio
 
 # ---------------------------------------------------------------------------
 # Aerodynamic and atmosphere models
@@ -164,6 +165,28 @@ def drag_coefficient_extended(h, M):
 
     return Cd_base + Cd_alt
 
+# # Diagnostic: Cd vs Mach
+# M_range = np.linspace(0.0, 6.0, 301)
+# h_range = [0, 10, 25, 50, 100]
+# Cd_vals_mjolnir = [[drag_coefficient_mjolnir(h, M) for M in M_range] for h in h_range]
+# Cd_vals_extended_mjolnir = [[drag_coefficient_extended(h, M) for M in M_range] for h in h_range]
+
+# plt.figure(figsize=(8, 4))
+# # plt.plot(M_range, Cd_vals, '-k')
+# for C_h in Cd_vals_mjolnir:
+#     idx = Cd_vals_mjolnir.index(C_h)
+#     plt.plot(M_range, C_h, color = 'black', label = f'h = {h_range[idx]} km')
+# for C_h in Cd_vals_extended_mjolnir:
+#     idx = Cd_vals_extended_mjolnir.index(C_h)
+#     plt.plot(M_range, C_h, color = 'red', label = f'h = {h_range[idx]} km')
+# plt.xlabel('Mach number')
+# plt.ylabel('Drag coefficient Cd')
+# plt.title('Drag coefficient vs Mach (model)')
+# plt.grid(True)
+# plt.ylim(0, max(1.5, max(Cd_vals_extended_mjolnir[-1]) * 1.1))
+# plt.show()
+
+
 # ---------------------------------------------------------------------------
 # Dynamics
 # ---------------------------------------------------------------------------
@@ -199,24 +222,6 @@ def altitude_velocity_derivatives_no_drag(t, y):
     dvdt = thrust / m - g_e
     dhdt = v
     return [dhdt, dvdt]
-
-
-def analytical_apogee_no_drag():
-    """Analytical estimate for apogee in vacuum (no drag), accounting for finite burn.
-
-    Uses the closed-form expression that arises from integrating the
-    variable-mass equation with constant thrust and linear mass loss.
-    """
-    # avoid division by zero if no propellant
-    if m_wet <= m_dry or m_dot <= 0:
-        return 0.0
-    try:
-        term1 = (u_e * np.log(R))**2 / (2.0 * g_e)
-        term2 = u_e * t_b * (R * np.log(R) / (R - 1.0) - 1.0)
-        return term1 - term2
-    except Exception:
-        return np.nan
-
 
 def ground_event(t, y):
     # event to stop integration when altitude returns to zero (descending)
@@ -313,7 +318,6 @@ if __name__ == '__main__':
     parser.add_argument('--time-scan', action='store_true', help='Run full time-series scan (height, velocity, Mach vs time) parameterized by burn time')
     parser.add_argument('--drymass-scan', action='store_true', help='Run scan vs dry mass (apogee, burnout v, burnout Mach) with burn time as parameter')
     parser.add_argument('--no-interactive', action='store_true', help='Do not prompt interactively; run non-interactive using flags')
-    parser.add_argument('--include-no-drag', action='store_true', help='Include the no-drag comparison in the basic simulation')
     parser.add_argument('--optimize-fixed-prop', action='store_true', help='Run optimization of burn time for fixed total propellant mass')
     args = parser.parse_args()
 
@@ -339,7 +343,6 @@ if __name__ == '__main__':
 
         print('\nInteractive mode: select which analyses to run. Press Enter to accept default.')
         run_basic = yn('Run basic trajectory simulation?', True)
-        run_no_drag = yn('Include no-drag comparison in the basic simulation?', False)
         run_j_sweep = yn('Run thrust (J) sweep analysis?', True)
         run_apogee_scan = yn('Run apogee vs burn-time summary (apogee, burnout v, burnout Mach)?', True)
         run_time_scan = yn('Run full time-series scan (height, velocity, Mach vs time) parameterized by burn time?', False)
@@ -348,7 +351,6 @@ if __name__ == '__main__':
 
         # map to args flags (store inverted values where appropriate)
         args.skip_basic = not run_basic
-        args.include_no_drag = run_no_drag
         args.skip_j_sweep = not run_j_sweep
         args.apogee_scan = run_apogee_scan
         args.time_scan = run_time_scan
@@ -358,7 +360,6 @@ if __name__ == '__main__':
 
         print('\nSelected analyses:')
         print(f"  Basic simulation: {'Yes' if run_basic else 'No'}")
-        print(f"  Include no-drag in basic sim: {'Yes' if run_no_drag else 'No'}")
         print(f"  J sweep: {'Yes' if run_j_sweep else 'No'}")
         print(f"  Apogee summary scan: {'Yes' if run_apogee_scan else 'No'}")
         print(f"  Time-series scan: {'Yes' if run_time_scan else 'No'}")
@@ -374,50 +375,27 @@ if __name__ == '__main__':
         h_vals = sol.y[0]
         v_vals = sol.y[1]
 
-        # compute apogee for with-drag
+        # compute apogee
         idx_apogee = np.argmax(h_vals)
         t_apogee = t_vals[idx_apogee]
         h_apogee = h_vals[idx_apogee]
 
-        # Optionally compute no-drag comparison
-        include_no_drag = getattr(args, 'include_no_drag', False)
-        if include_no_drag:
-            sol_no_drag = solve_ivp(altitude_velocity_derivatives_no_drag, (0.0, 200.0), [0.0, 0.0],
-                                     dense_output=True, max_step=0.1, events=ground_event)
-            t_nd = sol_no_drag.t
-            h_nd = sol_no_drag.y[0]
-            v_nd = sol_no_drag.y[1]
-            idx_apogee_nd = np.argmax(h_nd)
-            t_apogee_nd = t_nd[idx_apogee_nd]
-            h_apogee_nd = h_nd[idx_apogee_nd]
-            h_analytical = analytical_apogee_no_drag()
-
-        print(f"Numerical (with drag)   apogee: {h_apogee:.1f} m at t = {t_apogee:.2f} s")
-        if include_no_drag:
-            print(f"Numerical (no drag)     apogee: {h_apogee_nd:.1f} m at t = {t_apogee_nd:.2f} s")
-            print(f"Analytical (no drag)    apogee: {h_analytical:.1f} m (formula)")
+        print(f"Apogee: {h_apogee:.1f} m, {round(h_apogee * c_mft, 1):.1f} ft at t = {t_apogee:.2f} s")
         if sol.t_events[0].size > 0:
             print(f"Landed (or returned to ground) at t = {sol.t_events[0][0]:.2f} s")
 
-        # Plot: default only with-drag; add no-drag if requested
+        # Plot
         plt.figure(figsize=(10, 6))
         plt.subplot(3, 1, 1)
-        plt.plot(t_vals, h_vals / 1000.0, label='With drag')
-        if include_no_drag:
-            plt.plot(t_nd, h_nd / 1000.0, '--', label='No drag (numerical)')
+        plt.plot(t_vals, h_vals / 1000.0)
         plt.ylabel('Altitude (km)')
         plt.grid(True)
         plt.title('Rocket Flight Simulation')
-        plt.legend()
 
         plt.subplot(3, 1, 2)
-        plt.plot(t_vals, v_vals, label='With drag')
-        if include_no_drag:
-            plt.plot(t_nd, v_nd, '--', label='No drag (numerical)')
+        plt.plot(t_vals, v_vals)
         plt.ylabel('Velocity (m/s)')
-        plt.xlabel('Time (s)')
         plt.grid(True)
-        plt.legend()
 
         # Mach vs time plot (basic simulation)
         # compute local speed of sound at each altitude sample and form Mach
@@ -430,20 +408,10 @@ if __name__ == '__main__':
         mach_vals = np.abs(v_vals) / np.where(a_vals > 0, a_vals, np.inf)
 
         plt.subplot(3, 1, 3)
-        plt.plot(t_vals, mach_vals, label='Mach (with drag)')
-        if include_no_drag:
-            a_vals_nd = []
-            for h in h_nd:
-                _, _, _, a_local = air_conditions(max(h, 0.0))
-                a_vals_nd.append(a_local)
-            a_vals_nd = np.array(a_vals_nd)
-            mach_vals_nd = np.abs(v_nd) / np.where(a_vals_nd > 0, a_vals_nd, np.inf)
-            plt.plot(t_nd, mach_vals_nd, '--', label='Mach (no drag)')
-
+        plt.plot(t_vals, mach_vals)
         plt.ylabel('Mach')
         plt.xlabel('Time (s)')
         plt.grid(True)
-        plt.legend()
 
         plt.tight_layout()
         plt.show()
@@ -493,13 +461,13 @@ if __name__ == '__main__':
         plt.title('Apogee vs Burn Time for different thrust levels (with drag)')
         plt.grid(True)
         plt.legend(title='Thrust')
-        try:
-            np.savetxt('apogee_vs_burn_J_sweep.csv', np.column_stack([tb_values] + apogee_matrix),
-                       header=','.join(['t_b_s'] + [f'apogee_J_{int(j)}_m' for j in J_lbf_values]), delimiter=',', comments='')
-            plt.savefig('apogee_vs_burn_J_sweep.png', dpi=200)
-            print('Saved apogee_vs_burn_J_sweep.png and .csv')
-        except Exception as e:
-            print('Warning: could not save J-sweep outputs:', e)
+        # try:
+        #     np.savetxt('apogee_vs_burn_J_sweep.csv', np.column_stack([tb_values] + apogee_matrix),
+        #                header=','.join(['t_b_s'] + [f'apogee_J_{int(j)}_m' for j in J_lbf_values]), delimiter=',', comments='')
+        #     plt.savefig('apogee_vs_burn_J_sweep.png', dpi=200)
+        #     print('Saved apogee_vs_burn_J_sweep.png and .csv')
+        # except Exception as e:
+        #     print('Warning: could not save J-sweep outputs:', e)
         plt.show()
 
     # Default behavior for non-interactive: if neither scan flag specified,
@@ -540,14 +508,14 @@ if __name__ == '__main__':
         plt.ylabel('Burnout Mach')
         plt.grid(True)
 
-        try:
-            data_out = np.column_stack((tb_values, np.array(apogees), np.array(burn_velocities), np.array(burn_machs)))
-            np.savetxt('apogee_vs_burn.csv', data_out,
-                       header='t_b_s,apogee_m,burnout_v_m_s,burnout_mach', delimiter=',', comments='')
-            plt.savefig('apogee_vs_burn.png', dpi=200)
-            print("Saved apogee_vs_burn.png and apogee_vs_burn.csv in current directory.")
-        except Exception as e:
-            print('Warning: could not save apogee vs burn outputs:', e)
+        # try:
+        #     data_out = np.column_stack((tb_values, np.array(apogees), np.array(burn_velocities), np.array(burn_machs)))
+        #     np.savetxt('apogee_vs_burn.csv', data_out,
+        #                header='t_b_s,apogee_m,burnout_v_m_s,burnout_mach', delimiter=',', comments='')
+        #     plt.savefig('apogee_vs_burn.png', dpi=200)
+        #     print("Saved apogee_vs_burn.png and apogee_vs_burn.csv in current directory.")
+        # except Exception as e:
+        #     print('Warning: could not save apogee vs burn outputs:', e)
         plt.tight_layout()
         plt.show()
 
@@ -644,14 +612,14 @@ if __name__ == '__main__':
         plt.grid(True)
         plt.legend(fontsize='small', ncol=2)
 
-        # save apogee vs burn summary and the time-series plot
-        try:
-            np.savetxt('apogee_vs_burn.csv', np.column_stack((tb_values, np.array(apogees))),
-                       header='t_b_s,apogee_m', delimiter=',', comments='')
-            plt.savefig('apogee_vs_burn.png', dpi=200)
-            print("Saved apogee_vs_burn.png and apogee_vs_burn.csv in current directory.")
-        except Exception as e:
-            print('Warning: could not save apogee vs burn outputs:', e)
+        # # save apogee vs burn summary and the time-series plot
+        # try:
+        #     np.savetxt('apogee_vs_burn.csv', np.column_stack((tb_values, np.array(apogees))),
+        #                header='t_b_s,apogee_m', delimiter=',', comments='')
+        #     plt.savefig('apogee_vs_burn.png', dpi=200)
+        #     print("Saved apogee_vs_burn.png and apogee_vs_burn.csv in current directory.")
+        # except Exception as e:
+        #     print('Warning: could not save apogee vs burn outputs:', e)
         plt.tight_layout()
         plt.show()
 
@@ -724,22 +692,22 @@ if __name__ == '__main__':
         fig.legend(handles, labels, loc='center right', bbox_to_anchor=(0.98, 0.5), fontsize='small')
         fig.tight_layout(rect=[0, 0, 0.92, 1.0])
 
-        # Save three CSVs for later inspection
-        try:
-            # apogee CSV: columns = dry_mass, apogee_tb_1, apogee_tb_2, ...
-            header_ap = 'dry_mass_kg,' + ','.join([f'apogee_tb_{tb:.2f}_m' for tb in tb_values_param])
-            np.savetxt('apogee_vs_drymass.csv', np.column_stack((md_values, apogee_vs_md.T)), header=header_ap, delimiter=',', comments='')
+        # # Save three CSVs for later inspection
+        # try:
+        #     # apogee CSV: columns = dry_mass, apogee_tb_1, apogee_tb_2, ...
+        #     header_ap = 'dry_mass_kg,' + ','.join([f'apogee_tb_{tb:.2f}_m' for tb in tb_values_param])
+        #     np.savetxt('apogee_vs_drymass.csv', np.column_stack((md_values, apogee_vs_md.T)), header=header_ap, delimiter=',', comments='')
 
-            header_v = 'dry_mass_kg,' + ','.join([f'vburn_tb_{tb:.2f}_m_s' for tb in tb_values_param])
-            np.savetxt('vburn_vs_drymass.csv', np.column_stack((md_values, vburn_vs_md.T)), header=header_v, delimiter=',', comments='')
+        #     header_v = 'dry_mass_kg,' + ','.join([f'vburn_tb_{tb:.2f}_m_s' for tb in tb_values_param])
+        #     np.savetxt('vburn_vs_drymass.csv', np.column_stack((md_values, vburn_vs_md.T)), header=header_v, delimiter=',', comments='')
 
-            header_m = 'dry_mass_kg,' + ','.join([f'machburn_tb_{tb:.2f}' for tb in tb_values_param])
-            np.savetxt('machburn_vs_drymass.csv', np.column_stack((md_values, machburn_vs_md.T)), header=header_m, delimiter=',', comments='')
+        #     header_m = 'dry_mass_kg,' + ','.join([f'machburn_tb_{tb:.2f}' for tb in tb_values_param])
+        #     np.savetxt('machburn_vs_drymass.csv', np.column_stack((md_values, machburn_vs_md.T)), header=header_m, delimiter=',', comments='')
 
-            plt.savefig('drymass_scan.png', dpi=200)
-            print('Saved drymass_scan.png and CSV outputs.')
-        except Exception as e:
-            print('Warning: could not save drymass scan outputs:', e)
+        #     plt.savefig('drymass_scan.png', dpi=200)
+        #     print('Saved drymass_scan.png and CSV outputs.')
+        # except Exception as e:
+        #     print('Warning: could not save drymass scan outputs:', e)
         plt.tight_layout()
         plt.show()
 
@@ -854,48 +822,17 @@ if __name__ == '__main__':
         plt.grid(True)
         plt.legend()
 
-        try:
-            np.savetxt(
-                'apogee_vs_burn_refined.csv',
-                np.column_stack((opt['tb_grid'], opt['apogees_grid'])),
-                header='t_b_s,apogee_m', delimiter=',', comments=''
-            )
-            plt.savefig('apogee_vs_burn_refined.png', dpi=200)
-            print('Saved apogee_vs_burn_refined.png and .csv')
-        except Exception as e:
-            print('Warning: could not save refined outputs:', e)
+        # try:
+        #     np.savetxt(
+        #         'apogee_vs_burn_refined.csv',
+        #         np.column_stack((opt['tb_grid'], opt['apogees_grid'])),
+        #         header='t_b_s,apogee_m', delimiter=',', comments=''
+        #     )
+        #     plt.savefig('apogee_vs_burn_refined.png', dpi=200)
+        #     print('Saved apogee_vs_burn_refined.png and .csv')
+        # except Exception as e:
+        #     print('Warning: could not save refined outputs:', e)
 
         plt.show()
 
-    # Final concise summary for quick inspection
     print('\nSelected analyses complete.')
-    if not args.skip_basic:
-        try:
-            print(f"Summary: Numerical (with drag) apogee = {h_apogee:.1f} m at t = {t_apogee:.2f} s")
-            if include_no_drag:
-                print(f"  Numerical (no drag) apogee = {h_apogee_nd:.1f} m at t = {t_apogee_nd:.2f} s")
-                print(f"  Analytical (no drag) apogee = {h_analytical:.1f} m")
-        except Exception:
-            # in case some values are not available
-            pass
-
-# # Diagnostic: Cd vs Mach
-# M_range = np.linspace(0.0, 6.0, 301)
-# h_range = [0, 10, 25, 50, 100]
-# Cd_vals_mjolnir = [[drag_coefficient_mjolnir(h, M) for M in M_range] for h in h_range]
-# Cd_vals_extended_mjolnir = [[drag_coefficient_extended(h, M) for M in M_range] for h in h_range]
-
-# plt.figure(figsize=(8, 4))
-# # plt.plot(M_range, Cd_vals, '-k')
-# for C_h in Cd_vals_mjolnir:
-#     idx = Cd_vals_mjolnir.index(C_h)
-#     plt.plot(M_range, C_h, color = 'black', label = f'h = {h_range[idx]} km')
-# for C_h in Cd_vals_extended_mjolnir:
-#     idx = Cd_vals_extended_mjolnir.index(C_h)
-#     plt.plot(M_range, C_h, color = 'red', label = f'h = {h_range[idx]} km')
-# plt.xlabel('Mach number')
-# plt.ylabel('Drag coefficient Cd')
-# plt.title('Drag coefficient vs Mach (model)')
-# plt.grid(True)
-# plt.ylim(0, max(1.5, max(Cd_vals_extended_mjolnir[-1]) * 1.1))
-# plt.show()
